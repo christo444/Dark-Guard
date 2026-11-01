@@ -36,15 +36,15 @@ def test_full_pipeline():
     # 2. Test Text Prediction
     res_text = client.post("/predict", json={
         "texts": [
-            "Hurry up, only 2 left in stock!",
-            "Welcome to our shop!"
+            {"candidate_text": "Hurry up, only 2 left in stock!", "context": "Deal ends soon. Hurry up, only 2 left in stock!"},
+            {"candidate_text": "Welcome to our shop!", "context": "Welcome to our shop!"}
         ]
     })
     assert res_text.status_code == 200
     text_data = res_text.json()
     print("[OK] POST /predict returned 200:")
     for item in text_data["results"]:
-        print(f"  - '{item['text']}' -> Dark: {item['is_dark_pattern']}, Category: {item['category']}, Conf: {item['confidence']:.2f}")
+        print(f"  - '{item['candidate_text']}' -> Dark: {item['is_dark_pattern']}, Category: {item['category']}, Conf: {item['confidence']:.2f}")
 
     # 3. Test Image Prediction with EasyOCR + Model
     print("\nGenerating synthetic banner image with text: 'Hurry! Only 2 left in stock'...")

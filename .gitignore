@@ -1,8 +1,23 @@
+# ============================================
+# DARK-GUARD PROJECT GITIGNORE
+# ============================================
+
+# Model weights & large ML binaries (>100MB)
 backend/model_weights/
 *.pth
 *.bin
 *.pt
 *.safetensors
+*.onnx
+
+# Local database files & runtime audit logs
+*.db
+*.sqlite
+*.sqlite3
+backend/darkguard.db
+
+# Internal documentation & working guides
+implementation.md
 
 # Python standard ignores
 backend/.venv/
@@ -11,5 +26,31 @@ venv/
 env/
 .env
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node.js & Frontend dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.oxlintcache
+
+# Operating System & IDE artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
