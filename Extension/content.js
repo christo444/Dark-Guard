@@ -1319,4 +1319,85 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         sendResponse({ success: true, isHidden });
         return false;
     }
+
+    if (request.action === "renderScreenshotDetections") {
+        const result = request.result;
+        const imgW = request.imageWidth || window.innerWidth || 1;
+        const imgH = request.imageHeight || window.innerHeight || 1;
+        const scaleX = window.innerWidth / imgW;
+        const scaleY = window.innerHeight / imgH;
+
+        // Remove previous screenshot overlays so repeated scans stay clean
+        document.querySelectorAll(".dark-pattern-screenshot-layer").forEach(el => el.remove());
+
+        const darkDetections = (result?.detections || []).filter(d => d.is_dark_pattern);
+        const imgId = result?.image_id || `dg-screenshot-${Date.now()}`;
+
+        if (darkDetections.length > 0) {
+            const layer = document.createElement("div");
+            layer.className = "dark-pattern-screenshot-layer";
+            layer.style.position = "fixed";
+            layer.style.top = "0";
+            layer.style.left = "0";
+            layer.style.width = "100vw";
+            layer.style.height = "100vh";
+            layer.style.pointerEvents = "none";
+            layer.style.zIndex = "2147483640";
+            ignoredMutationTargets.add(layer);
+
+            darkDetections.forEach(det => {
+                if (!pageDetections.images.some(existing => existing.text === det.text && existing.category === det.category)) {
+                    pageDetections.images.push({
+                        image_id: imgId,
+                        text: det.text,
+                        category: det.category,
+                        confidence: det.confidence,
+                        ocr_confidence: det.ocr_confidence
+                    });
+                }
+
+                if (det.coordinates && det.coordinates.length >= 4) {
+                    const xs = det.coordinates.map(p => p[0]);
+                    const ys = det.coordinates.map(p => p[1]);
+                    const minX = Math.min(...xs);
+                    const maxX = Math.max(...xs);
+                    const minY = Math.min(...ys);
+                    const maxY = Math.max(...ys);
+
+                    const left = minX * scaleX;
+                    const top = minY * scaleY;
+                    const width = Math.max(12, (maxX - minX) * scaleX);
+                    const height = Math.max(12, (maxY - minY) * scaleY);
+
+                    const confPct = (det.confidence * 100).toFixed(1);
+                    const ocrPct = ((det.ocr_confidence || 0) * 100).toFixed(1);
+                    const tooltip = `⚠️ Warning: ${det.category} detected (Screenshot)\nText: "${det.text}"\nConfidence: ${confPct}% (OCR: ${ocrPct}%)`;
+
+                    const overlay = document.createElement("div");
+                    overlay.className = "dark-pattern-bbox-overlay";
+                    overlay.style.left = `${left}px`;
+                    overlay.style.top = `${top}px`;
+                    overlay.style.width = `${width}px`;
+                    overlay.style.height = `${height}px`;
+                    overlay.title = tooltip;
+                    layer.appendChild(overlay);
+
+                    const badge = document.createElement("div");
+                    badge.className = "dark-pattern-countdown-badge";
+                    badge.textContent = `⚠️ ${det.category}`;
+                    badge.style.left = `${Math.max(0, left)}px`;
+                    badge.style.top = `${Math.max(0, top - 22)}px`;
+                    badge.title = tooltip;
+                    layer.appendChild(badge);
+                }
+            });
+
+            ignoredMutationTargets.add(document.body);
+            document.body.appendChild(layer);
+            notifyBadgeUpdate();
+        }
+
+        sendResponse({ success: true, count: darkDetections.length });
+        return false;
+    }
 });

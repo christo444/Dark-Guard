@@ -15,38 +15,45 @@ class DatabaseService:
     @contextmanager
     def _connection(self):
         """Context manager that ensures the SQLite connection is committed and properly closed."""
+        needs_init = not os.path.exists(self.db_path) or os.path.getsize(self.db_path) == 0
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         try:
+            if needs_init:
+                self._create_schema(conn)
             yield conn
         finally:
             conn.close()
 
+    def _create_schema(self, conn: sqlite3.Connection):
+        """Creates table and indices if they do not exist."""
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS detections (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                page_url TEXT,
+                domain TEXT,
+                source_type TEXT NOT NULL,
+                candidate_text TEXT NOT NULL,
+                context TEXT,
+                category TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                model_version TEXT DEFAULT 'darkguard-bert-final',
+                review_status TEXT DEFAULT 'unreviewed',
+                corrected_label TEXT,
+                reviewer_notes TEXT
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_review_status ON detections(review_status)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_category ON detections(category)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_domain ON detections(domain)")
+        conn.commit()
+
     def init_db(self):
         """Creates table and indices if they do not exist."""
         with self._connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS detections (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    timestamp TEXT NOT NULL,
-                    page_url TEXT,
-                    domain TEXT,
-                    source_type TEXT NOT NULL,
-                    candidate_text TEXT NOT NULL,
-                    context TEXT,
-                    category TEXT NOT NULL,
-                    confidence REAL NOT NULL,
-                    model_version TEXT DEFAULT 'darkguard-bert-final',
-                    review_status TEXT DEFAULT 'unreviewed',
-                    corrected_label TEXT,
-                    reviewer_notes TEXT
-                )
-            """)
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_review_status ON detections(review_status)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_category ON detections(category)")
-            cursor.execute("CREATE INDEX IF NOT EXISTS idx_domain ON detections(domain)")
-            conn.commit()
+            self._create_schema(conn)
 
     def log_detection(
         self,

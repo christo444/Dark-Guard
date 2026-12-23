@@ -3,6 +3,7 @@
 // ============================================
 
 let currentTabId = null;
+let currentWindowId = null;
 let currentSummaryData = null;
 let currentPatterns = [];
 let isHighlightsHidden = false;
@@ -21,6 +22,7 @@ function initPopup() {
 
         const tab = tabs[0];
         currentTabId = tab.id;
+        currentWindowId = tab.windowId;
 
         try {
             const parsedUrl = new URL(tab.url);
@@ -187,6 +189,86 @@ function setupButtons() {
     const btnRescan = document.getElementById("btnRescan");
     const btnToggle = document.getElementById("btnToggleHighlights");
     const btnCopy = document.getElementById("btnCopyAudit");
+    const btnScreenshot = document.getElementById("btnScanScreenshot");
+    const screenshotText = document.getElementById("screenshotText");
+
+    // Scan Screenshot Button
+    if (btnScreenshot) {
+        btnScreenshot.addEventListener("click", () => {
+            if (!currentTabId) return;
+
+            btnScreenshot.disabled = true;
+            if (screenshotText) screenshotText.textContent = "Scanning Screen...";
+
+            const resetBtn = (label = "Scan Screenshot") => {
+                btnScreenshot.disabled = false;
+                if (screenshotText) screenshotText.textContent = label;
+                if (label !== "Scan Screenshot") {
+                    setTimeout(() => {
+                        if (!btnScreenshot.disabled && screenshotText) {
+                            screenshotText.textContent = "Scan Screenshot";
+                        }
+                    }, 1800);
+                }
+            };
+
+            chrome.tabs.captureVisibleTab(currentWindowId, { format: "jpeg", quality: 85 }, (dataUrl) => {
+                if (chrome.runtime.lastError || !dataUrl) {
+                    showError("Unable to capture this page screenshot.");
+                    resetBtn("Capture Failed");
+                    return;
+                }
+
+                const img = new Image();
+                img.onload = () => {
+                    const imageWidth = img.naturalWidth || img.width;
+                    const imageHeight = img.naturalHeight || img.height;
+
+                    chrome.runtime.sendMessage(
+                        {
+                            action: "predictImage",
+                            payload: {
+                                image: dataUrl,
+                                image_id: `dg-screenshot-${Date.now()}`
+                            }
+                        },
+                        (response) => {
+                            if (chrome.runtime.lastError || !response || !response.success) {
+                                showError("Screenshot OCR failed. Is the backend running?");
+                                resetBtn("OCR Failed");
+                                return;
+                            }
+
+                            chrome.tabs.sendMessage(
+                                currentTabId,
+                                {
+                                    action: "renderScreenshotDetections",
+                                    result: response.data,
+                                    imageWidth,
+                                    imageHeight
+                                },
+                                () => {
+                                    if (chrome.runtime.lastError) {
+                                        showError("Refresh page to highlight screenshot detections.");
+                                        resetBtn("Scan Screenshot");
+                                        return;
+                                    }
+                                    loadPageSummary(currentTabId);
+                                    const found = (response.data?.detections || []).filter(d => d.is_dark_pattern).length;
+                                    resetBtn(found > 0 ? `Found ${found} Pattern(s)` : "No Patterns Found");
+                                }
+                            );
+                        }
+                    );
+                };
+                img.onerror = () => {
+                    showError("Failed to read captured screenshot.");
+                    resetBtn("Capture Failed");
+                };
+                img.src = dataUrl;
+            });
+        });
+    }
 
     // Re-Scan Button
     btnRescan.addEventListener("click", () => {

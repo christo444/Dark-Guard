@@ -1,6 +1,9 @@
+import csv
+import io
+import json
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from models.schemas import (
     PredictRequest,
@@ -240,15 +243,51 @@ def get_database_stats():
 @app.get("/database/export-dataset")
 def export_dataset(status_filter: Optional[str] = Query(None, description="Filter export by: confirmed, false_positive, unreviewed")):
     """
-    Exports all labeled detections in ready-to-train format for BERT/RoBERTa fine-tuning.
+    Exports all labeled detections as a downloadable JSON file for BERT/RoBERTa fine-tuning.
     """
     try:
         dataset = db_service.export_dataset_for_training(status_filter=status_filter)
-        return {
+        payload = {
             "total_samples": len(dataset),
             "export_timestamp": db_service.get_stats(),
             "data": dataset
         }
+        return Response(
+            content=json.dumps(payload, indent=2, ensure_ascii=False),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="darkguard_training_dataset.json"'},
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/database/export-dataset-csv")
+def export_dataset_csv(status_filter: Optional[str] = Query(None, description="Filter export by: confirmed, false_positive, unreviewed")):
+    """
+    Exports all labeled detections as a downloadable CSV file for inspection or fine-tuning.
+    """
+    try:
+        dataset = db_service.export_dataset_for_training(status_filter=status_filter)
+        output = io.StringIO()
+        fieldnames = [
+            "id",
+            "candidate_text",
+            "context",
+            "label",
+            "is_dark_pattern",
+            "original_prediction",
+            "review_status",
+            "source_type",
+            "page_url",
+        ]
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in dataset:
+            writer.writerow({k: row.get(k, "") for k in fieldnames})
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="darkguard_training_dataset.csv"'},
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -441,7 +480,8 @@ def database_dashboard():
                 <p>Curated detection audit log & human-in-the-loop false positive discovery engine</p>
             </div>
             <div style="display:flex; gap: 10px;">
-                <a href="/database/export-dataset" target="_blank" class="btn">📥 Export Training JSON</a>
+                <a href="/database/export-dataset" class="btn" download="darkguard_training_dataset.json">📥 Export JSON</a>
+                <a href="/database/export-dataset-csv" class="btn" style="background:#0f766e;" download="darkguard_training_dataset.csv">📄 Export CSV</a>
                 <button onclick="location.reload()" class="btn" style="background:#334155;">🔄 Refresh Table</button>
             </div>
         </div>
@@ -525,4 +565,4 @@ def database_dashboard():
     </body>
     </html>
     """
-    return HTMLResponse(content=html_content)
+    return HTMLResponse(content=html_content)
